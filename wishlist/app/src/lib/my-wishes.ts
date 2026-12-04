@@ -163,8 +163,8 @@ export const starter = {
     {
       key: "siphon",
       title: "Вакуумный кофейник (сифон) со стеклянной колбой",
-      url: "https://market.yandex.ru/cc/BYFZz7",
-      price: null,
+      url: "https://market.yandex.ru/cc/BitrmE",
+      price: 900,
       priority: 2,
       multi: false,
       themes: ["coffee"],
