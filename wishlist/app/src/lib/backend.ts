@@ -13,6 +13,7 @@ const MESSAGES: Record<string, string> = {
   already_taken: "Кто-то уже успел это забронировать",
   already_yours: "Ты уже это бронировал",
   already_done: "Это уже не нужно, бронировать не надо",
+  nothing_to_claim: "С этим именем броней не нашлось",
   wrong_password: "Неверный пароль",
   list_not_found: "Ссылка устарела. Попроси новую у владельца списка",
   too_large: "Файл слишком большой, нужен до 6 МБ",
@@ -39,7 +40,10 @@ export interface Backend {
   uploadPhoto(file: Blob): Promise<string>
   preview(url: string): Promise<LinkPreview>
   // friend
-  reserve(wishId: string, by: string, note: string): Promise<WishlistView>
+  /** `pool`: «Давайте скинемся», others can join a single-gift wish. */
+  reserve(wishId: string, by: string, note: string, pool: boolean): Promise<WishlistView>
+  /** Takes over every reservation and pledge made under this name, e.g. after switching browsers. */
+  claim(by: string): Promise<WishlistView>
   unreserve(wishId: string, reservationId: string): Promise<WishlistView>
   pledge(themeId: string, by: string, text: string): Promise<WishlistView>
   unpledge(themeId: string, pledgeId: string): Promise<WishlistView>
@@ -108,6 +112,7 @@ export class OwnerApi implements Backend {
   uploadPhoto = async (file: Blob) => (await request<{ url: string }>("POST", "/api/owner/upload", file)).url
   preview = (url: string) => request<LinkPreview>("POST", "/api/owner/preview", { url })
   reserve = unsupported
+  claim = unsupported
   unreserve = unsupported
   pledge = unsupported
   unpledge = unsupported
@@ -125,7 +130,9 @@ export class FriendApi implements Backend {
   private call = <T,>(method: string, path: string, body?: unknown) => request<T>(method, this.base + path, body, this.headers)
 
   load = () => this.call<WishlistView>("GET", "")
-  reserve = (wishId: string, by: string, note: string) => this.call<WishlistView>("POST", `/wishes/${wishId}/reservations`, { by, note })
+  reserve = (wishId: string, by: string, note: string, pool: boolean) =>
+    this.call<WishlistView>("POST", `/wishes/${wishId}/reservations`, { by, note, pool })
+  claim = (by: string) => this.call<WishlistView>("POST", "/claim", { by })
   unreserve = (wishId: string, id: string) => this.call<WishlistView>("DELETE", `/wishes/${wishId}/reservations/${id}`)
   pledge = (themeId: string, by: string, text: string) => this.call<WishlistView>("POST", `/themes/${themeId}/pledges`, { by, text })
   unpledge = (themeId: string, id: string) => this.call<WishlistView>("DELETE", `/themes/${themeId}/pledges/${id}`)

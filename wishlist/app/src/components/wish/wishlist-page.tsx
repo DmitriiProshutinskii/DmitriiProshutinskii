@@ -124,11 +124,18 @@ export function WishlistPage({ role, backend, list, topBar, footer, onLogout }: 
           ownerName={owner}
           myName={myName}
           onOpenTheme={(id) => open({ type: "theme", id })}
-          onReserve={(name, note) => {
+          onReserve={(name, note, pool) => {
             setMyName(name)
-            return run((b) => b.reserve(wish.id, name, note), wish.multi ? "Записали. Это останется сюрпризом" : "Забронировано. Это останется сюрпризом")
+            let ok = "Забронировано. Это останется сюрпризом"
+            if (pool) ok = wish.reservations.length ? "Ты в сборе. Это останется сюрпризом" : "Сбор открыт. Друзья смогут присоединиться"
+            else if (wish.multi) ok = "Записали. Это останется сюрпризом"
+            return run((b) => b.reserve(wish.id, name, note, pool), ok)
           }}
           onUnreserve={(rid) => run((b) => b.unreserve(wish.id, rid), "Бронь снята")}
+          onClaim={(name) => {
+            setMyName(name)
+            return run((b) => b.claim(name), `Готово. Брони на имя «${name}» теперь твои`)
+          }}
           onEdit={() => open({ type: "edit-wish", id: wish.id })}
           onDelete={async () => {
             if (await run((b) => b.deleteWish(wish.id), "Желание удалено")) close()

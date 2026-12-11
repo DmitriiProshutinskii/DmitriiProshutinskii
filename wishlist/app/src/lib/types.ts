@@ -10,6 +10,11 @@ export interface Reservation {
   note: string
   /** Made by the current visitor, so they can cancel it. */
   mine: boolean
+  /**
+   * «Давайте скинемся»: a shared gift on a single-gift wish. While every reservation on the wish is a pool,
+   * the wish stays open and other friends can chip in with their own comment.
+   */
+  pool?: boolean
 }
 
 export interface Wish {

@@ -12,6 +12,7 @@ import { COLORS, CURRENCIES, type Currency, type Param, type Priority, type Them
 import { MAX_IMAGE_BYTES, removeImage, saveImage } from "./images"
 import { readPreview, safeFetch } from "./preview"
 import { sendFile } from "./static"
+import { sameName } from "../src/lib/format"
 import { newToken, type Db, type Store, type StoredTheme, type StoredWish } from "./store"
 
 export interface Config {
@@ -115,7 +116,7 @@ function friendView(db: Db, clientId: string): WishlistView {
     })),
     wishes: db.wishes.map(({ createdAt: _c, ...w }) => ({
       ...w,
-      reservations: w.reservations.map((r) => ({ id: r.id, by: r.by, note: r.note, mine: r.clientId === clientId })),
+      reservations: w.reservations.map((r) => ({ id: r.id, by: r.by, note: r.note, mine: r.clientId === clientId, pool: !!r.pool })),
     })),
   }
 }
@@ -368,13 +369,16 @@ export function createApp(cfg: Config) {
     await store.mutate((db) => {
       const w = findWish(db, c.req.param("id"))
       if (w.done) throw new HttpError(409, "already_done")
-      if (!w.multi && w.reservations.length) throw new HttpError(409, "already_taken")
+      // A single-gift wish is open while nobody reserved it, or while everyone on it is chipping in («Давайте скинемся»).
+      const joining = !w.multi && w.reservations.length > 0
+      if (joining && !w.reservations.every((r) => r.pool)) throw new HttpError(409, "already_taken")
       if (w.reservations.some((r) => r.clientId === clientId)) throw new HttpError(409, "already_yours")
       if (w.reservations.length >= 50) throw new HttpError(422, "too_many")
       w.reservations.push({
         id: newToken(6),
         by: str(b.by, 40, "name", true),
         note: str(b.note, 300, "note"),
+        pool: !w.multi && (joining || b.pool === true),
         clientId,
         createdAt: new Date().toISOString(),
       })
@@ -390,6 +394,23 @@ export function createApp(cfg: Config) {
       if (!r) throw new HttpError(404, "reservation_not_found")
       if (r.clientId !== clientId) throw new HttpError(403, "not_yours")
       w.reservations = w.reservations.filter((x) => x !== r)
+    })
+    return c.json(friendView(store.data, clientId))
+  })
+
+  // «Ты Катя?» — a friend who lost their browser data (or switched browsers) takes back everything under their name.
+  // Friends trust each other here: anyone with the link could claim any name, which is the owner's call.
+  app.post("/api/f/:token/claim", friend, smallBody, async (c) => {
+    const b = await json(c)
+    const by = str(b.by, 40, "name", true)
+    const clientId = c.get("clientId")
+    await store.mutate((db) => {
+      let n = 0
+      for (const w of db.wishes)
+        for (const r of w.reservations) if (sameName(r.by, by)) (r.clientId = clientId), n++
+      for (const t of db.themes)
+        for (const p of t.pledges) if (sameName(p.by, by)) (p.clientId = clientId), n++
+      if (!n) throw new HttpError(404, "nothing_to_claim")
     })
     return c.json(friendView(store.data, clientId))
   })

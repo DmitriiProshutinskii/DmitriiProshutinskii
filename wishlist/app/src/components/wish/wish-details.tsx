@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react"
-import { CircleCheck, ExternalLink, Layers, Pencil, Trash2, Undo2 } from "lucide-react"
+import { useRef, useState, type FormEvent } from "react"
+import { CircleCheck, ExternalLink, Gift, HandCoins, Layers, Pencil, Trash2, Undo2, Users } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -8,11 +8,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ConfirmButton } from "@/components/wish/confirm-button"
 import { PeopleList } from "@/components/wish/people-list"
 import { LinkifiedText } from "@/components/wish/linkified-text"
 import { WishPhoto } from "@/components/wish/wish-photo"
-import { DONE_PRESETS, PRIORITY_LABEL, domainOf, formatPrice, isDone, isTaken } from "@/lib/format"
+import { DONE_PRESETS, PRIORITY_LABEL, domainOf, formatPrice, isDone, isPool, isTaken, sameName } from "@/lib/format"
 import type { Role, Theme, Wish } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { SheetFooter } from "@/components/wish/responsive-sheet"
@@ -24,14 +25,33 @@ interface Props {
   ownerName: string
   myName: string
   onOpenTheme: (id: string) => void
-  onReserve: (name: string, note: string) => Promise<boolean>
+  onReserve: (name: string, note: string, pool: boolean) => Promise<boolean>
   onUnreserve: (reservationId: string) => void
+  /** Friend: take back the reservations made under this name in another browser. */
+  onClaim: (name: string) => Promise<boolean>
   onEdit: () => void
   onDelete: () => void
   onSetDone: (done: string | null) => Promise<boolean>
 }
 
-export function WishDetails({ wish, themes, role, ownerName, myName, onOpenTheme, onReserve, onUnreserve, onEdit, onDelete, onSetDone }: Props) {
+/** Taps on the photo that reveal «Ты Катя?»: hidden, so nobody claims someone else's reservation by accident. */
+const CLAIM_TAPS = 7
+
+export function WishDetails({ wish, themes, role, ownerName, myName, onOpenTheme, onReserve, onUnreserve, onClaim, onEdit, onDelete, onSetDone }: Props) {
+  const friend = role === "friend"
+  const [claiming, setClaiming] = useState(false)
+  const taps = useRef<number[]>([])
+  const tapPhoto = () => {
+    if (!friend) return
+    const now = Date.now()
+    // Counts quick taps only: a pause longer than 1.5 s starts over.
+    const last = taps.current[taps.current.length - 1]
+    taps.current = last && now - last < 1500 ? [...taps.current, now] : [now]
+    if (taps.current.length >= CLAIM_TAPS) {
+      taps.current = []
+      setClaiming(true)
+    }
+  }
   const done = isDone(wish)
   const hot = wish.priority === 3 && !done
   const domain = domainOf(wish.url)
@@ -46,6 +66,7 @@ export function WishDetails({ wish, themes, role, ownerName, myName, onOpenTheme
           hot && "bg-hot-soft after:ring-2 after:ring-inset after:ring-hot",
           wish.photo && "bg-white"
         )}
+        onClick={tapPhoto}
       >
         <WishPhoto wish={wish} className={cn(!wish.photo && "size-[70%]", done && "opacity-50 grayscale")} />
         {wish.multi && !done && (
@@ -55,6 +76,8 @@ export function WishDetails({ wish, themes, role, ownerName, myName, onOpenTheme
           </Badge>
         )}
       </div>
+
+      {friend && claiming && <ClaimPanel wish={wish} onClaim={onClaim} onClose={() => setClaiming(false)} />}
 
       <div className="flex flex-wrap gap-1.5">
         {done ? (
@@ -214,6 +237,54 @@ function DoneControl({ wish, onSetDone }: { wish: Wish; onSetDone: (done: string
   )
 }
 
+/**
+ * «Ты Катя?» after seven taps on the photo: a friend who cleared cookies or opened the link in another browser
+ * says which name is theirs and gets back their reservations, so they can cancel or change them.
+ */
+function ClaimPanel({ wish, onClaim, onClose }: { wish: Wish; onClaim: (name: string) => Promise<boolean>; onClose: () => void }) {
+  const names = wish.reservations
+    .filter((r) => !r.mine)
+    .map((r) => r.by)
+    .filter((n, i, all) => all.findIndex((m) => sameName(m, n)) === i)
+  const [index, setIndex] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const name = names[index]
+
+  const yes = async () => {
+    setBusy(true)
+    const ok = await onClaim(name)
+    setBusy(false)
+    if (ok) onClose()
+  }
+  const no = () => (index + 1 < names.length ? setIndex(index + 1) : onClose())
+
+  return (
+    <div className="bg-muted grid gap-3 rounded-2xl p-4" role="dialog" aria-label="Это ты?">
+      {name ? (
+        <>
+          <p className="font-semibold">Ты {name}?</p>
+          <p className="text-muted-foreground text-sm">Если да, брони и отметки с этим именем станут твоими в этом браузере: их можно будет снять или поменять.</p>
+          <div className="flex gap-2">
+            <Button disabled={busy} onClick={yes}>
+              Да
+            </Button>
+            <Button variant="outline" className="bg-card" disabled={busy} onClick={no}>
+              Нет
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-sm">Здесь нет чужих броней, возвращать нечего.</p>
+          <Button variant="outline" className="bg-card justify-self-start" onClick={onClose}>
+            Понятно
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
 function ReserveCard({
   wish,
   ownerName,
@@ -224,29 +295,44 @@ function ReserveCard({
   wish: Wish
   ownerName: string
   myName: string
-  onReserve: (name: string, note: string) => Promise<boolean>
+  onReserve: (name: string, note: string, pool: boolean) => Promise<boolean>
   onUnreserve: (id: string) => void
 }) {
   const [name, setName] = useState(myName)
   const [note, setNote] = useState("")
+  const [mode, setMode] = useState<"self" | "pool">("self")
   const [busy, setBusy] = useState(false)
   const taken = isTaken(wish)
+  const pool = isPool(wish)
   const alreadyMine = wish.reservations.some((r) => r.mine)
   const people = wish.reservations.map((r) => ({ id: r.id, by: r.by, text: r.note, mine: r.mine }))
   const count = wish.reservations.length
+  // The first friend on a single gift chooses: give it alone, or start a collection others can join.
+  const choosing = !wish.multi && count === 0
+  const pooling = choosing ? mode === "pool" : pool
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!name.trim() || busy) return
     setBusy(true)
-    if (await onReserve(name.trim(), note.trim())) setNote("")
+    if (await onReserve(name.trim(), note.trim(), pooling)) setNote("")
     setBusy(false)
   }
 
   let title = ""
-  if (alreadyMine && !wish.multi) title = "Ты даришь это"
+  if (pool) title = alreadyMine ? (count > 1 ? `Скидываетесь: ты и ещё ${count - 1}` : "Ты собираешь на подарок") : `Скидываются: ${count}`
+  else if (alreadyMine && !wish.multi) title = "Ты даришь это"
   else if (taken) title = "Уже забронировано"
   else if (wish.multi) title = count ? `Уже дарят: ${count}` : "Можно подарить нескольким"
+
+  let button = "Забронировать"
+  if (pool) button = "Скинуться тоже"
+  else if (choosing && mode === "pool") button = "Собрать на подарок"
+  else if (wish.multi && count) button = "Я тоже подарю"
+
+  let placeholder = "Что именно подаришь"
+  if (pool) placeholder = "Сколько добавишь, как связаться"
+  else if (choosing) placeholder = mode === "pool" ? "Сколько собираем, куда переводить, кто покупает" : "Например, что подаришь вместе с этим"
 
   return (
     <Card className="gap-4 rounded-2xl py-4 shadow-none">
@@ -256,27 +342,45 @@ function ReserveCard({
         </CardHeader>
       )}
       <CardContent className="grid gap-4 px-4">
-        <PeopleList people={people} onRemove={onUnreserve} removeLabel="Снять бронь" />
+        {pool && !alreadyMine && <p className="text-muted-foreground -mt-2 text-sm">Друзья собирают на этот подарок вместе. Присоединяйся и напиши, сколько добавишь.</p>}
+        <PeopleList people={people} onRemove={onUnreserve} removeLabel={pool ? "Выйти из сбора" : "Снять бронь"} />
         {!taken && !alreadyMine && (
           <form id="reserve-form" onSubmit={submit} className="grid gap-3">
+            {choosing && (
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={mode}
+                onValueChange={(v) => v && setMode(v as "self" | "pool")}
+                aria-label="Как дарим"
+                className="w-full"
+              >
+                <ToggleGroupItem value="self" className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground h-11 flex-1">
+                  <Gift />
+                  Дарю сам
+                </ToggleGroupItem>
+                <ToggleGroupItem value="pool" className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground h-11 flex-1">
+                  <Users />
+                  Давайте скинемся
+                </ToggleGroupItem>
+              </ToggleGroup>
+            )}
+            {choosing && mode === "pool" && (
+              <p className="text-muted-foreground text-sm">Подарок не закроется: другие друзья увидят сбор и смогут присоединиться со своим комментарием.</p>
+            )}
             <div className="grid gap-2">
               <Label htmlFor="r-name">Твоё имя</Label>
               <Input id="r-name" required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Например, Катя" autoComplete="given-name" />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="r-note">Комментарий для других друзей</Label>
-              <Textarea
-                id="r-note"
-                maxLength={300}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder={wish.multi ? "Что именно подаришь" : "Беру сам / давайте скинемся"}
-              />
+              <Textarea id="r-note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={placeholder} />
             </div>
             {/* Pinned to the bottom of the sheet while the form scrolls, so the main action is always in reach. */}
             <SheetFooter>
               <Button type="submit" form="reserve-form" size="lg" className="w-full" disabled={busy}>
-                {wish.multi && count ? "Я тоже подарю" : "Забронировать"}
+                {pool && <HandCoins />}
+                {button}
               </Button>
             </SheetFooter>
             <p className="text-muted-foreground text-xs">{ownerName || "Владелец списка"} не увидит, кто и что забронировал.</p>

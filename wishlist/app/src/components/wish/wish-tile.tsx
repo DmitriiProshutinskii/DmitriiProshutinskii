@@ -1,8 +1,8 @@
-import { Check, CircleCheck, Layers, Plus } from "lucide-react"
+import { Check, CircleCheck, Layers, Plus, Users } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { WishPhoto } from "@/components/wish/wish-photo"
-import { domainOf, formatPrice, isDone, isTaken } from "@/lib/format"
+import { domainOf, formatPrice, isDone, isPool, isTaken } from "@/lib/format"
 import type { Role, Wish } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -18,6 +18,8 @@ export function WishTile({ wish, role, onOpen }: { wish: Wish; role: Role; onOpe
   // Someone else took it. Your own reservation is shown differently, so you can find it again.
   const takenByOther = friend && !done && isTaken(wish) && !mine
   const muted = done || takenByOther
+  // «Давайте скинемся»: someone is collecting for it, others can still join.
+  const pooling = friend && !done && isPool(wish)
   const givers = wish.reservations.length
   const domain = domainOf(wish.url)
 
@@ -66,7 +68,13 @@ export function WishTile({ wish, role, onOpen }: { wish: Wish; role: Role; onOpe
         {mine && !wish.multi && (
           <Badge className="bg-mine text-mine-foreground absolute bottom-2.5 left-2.5 px-2.5 py-1">
             <Check />
-            Ты даришь
+            {pooling ? (givers > 1 ? `Скидываетесь: ${givers}` : "Ты собираешь") : "Ты даришь"}
+          </Badge>
+        )}
+        {pooling && !mine && (
+          <Badge variant="outline" className="absolute bottom-2.5 left-2.5 border-transparent shadow-sm">
+            <Users />
+            Скидываются · {givers}
           </Badge>
         )}
       </div>

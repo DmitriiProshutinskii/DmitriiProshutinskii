@@ -1,4 +1,5 @@
 import { ApiError, type Backend } from "./backend"
+import { sameName } from "./format"
 import { seedOwnerName, seedParams, seedThemes, seedTitle, seedWishes } from "./seed"
 import type { Role, Settings, Theme, Wish, WishlistView } from "./types"
 
@@ -96,11 +97,22 @@ export function demoBackend(role: Role): Backend {
       }),
     // The preview has no server to fetch shop pages with.
     preview: async () => ({}),
-    reserve: (wishId, by, note) => {
+    reserve: (wishId, by, note, pool) => {
       const w = findWish(wishId)
       if (w.done) throw new ApiError(409, "already_done")
-      if (!w.multi && w.reservations.length) throw new ApiError(409, "already_taken")
-      w.reservations.push({ id: id(), by, note, mine: true })
+      // On a single-gift wish people can only join a collection that is already going.
+      const joining = !w.multi && w.reservations.length > 0
+      if (joining && !w.reservations.every((r) => r.pool)) throw new ApiError(409, "already_taken")
+      if (w.reservations.some((r) => r.mine)) throw new ApiError(409, "already_yours")
+      w.reservations.push({ id: id(), by, note, mine: true, pool: !w.multi && (joining || pool) })
+      return done()
+    },
+    claim: (by) => {
+      // The preview has one visitor, so everything under that name becomes theirs.
+      let n = 0
+      for (const w of db.wishes) for (const r of w.reservations) if (sameName(r.by, by)) (r.mine = true), n++
+      for (const t of db.themes) for (const p of t.pledges) if (sameName(p.by, by)) (p.mine = true), n++
+      if (!n) throw new ApiError(404, "nothing_to_claim")
       return done()
     },
     unreserve: (wishId, rid) => {

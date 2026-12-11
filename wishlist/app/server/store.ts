@@ -8,6 +8,8 @@ export interface StoredReservation {
   id: string
   by: string
   note: string
+  /** «Давайте скинемся» on a single-gift wish: others may join while all reservations are pools. */
+  pool?: boolean
   clientId: string
   createdAt: string
 }

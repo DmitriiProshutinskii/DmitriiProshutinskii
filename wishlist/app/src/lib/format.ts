@@ -39,8 +39,14 @@ export const plural = (n: number, one: string, few: string, many: string) => {
   return many
 }
 
-/** A single-gift wish is taken once anyone reserves it; multi-gift wishes never are. */
-export const isTaken = (w: Wish) => !w.multi && w.reservations.length > 0
+/** A single-gift wish is taken once anyone reserves it for themselves; multi-gift wishes never are. */
+export const isTaken = (w: Wish) => !w.multi && w.reservations.some((r) => !r.pool)
+
+/** A single-gift wish someone is collecting money for («Давайте скинемся»): others can still join. */
+export const isPool = (w: Wish) => !w.multi && w.reservations.length > 0 && w.reservations.every((r) => r.pool)
+
+/** Same person, as far as a typed name can tell: «катя » and «Катя» match. */
+export const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase("ru") === b.trim().toLocaleLowerCase("ru")
 
 /** No longer needed: the owner bought it, fixed the old one, etc. */
 export const isDone = (w: Wish) => !!w.done

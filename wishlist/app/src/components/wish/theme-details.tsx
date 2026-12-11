@@ -9,7 +9,7 @@ import { Separator } from "@/components/ui/separator"
 import { ConfirmButton } from "@/components/wish/confirm-button"
 import { PeopleList } from "@/components/wish/people-list"
 import { WishPhoto } from "@/components/wish/wish-photo"
-import { PRIORITY_LABEL, byPriority, formatPrice, isDone, isTaken } from "@/lib/format"
+import { PRIORITY_LABEL, byPriority, formatPrice, isDone, isPool, isTaken } from "@/lib/format"
 import type { Role, Theme, Wish } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { SheetFooter } from "@/components/wish/responsive-sheet"
@@ -73,6 +73,7 @@ export function ThemeDetails({ theme, wishes, role, ownerName, myName, onOpenWis
                           <>
                             {PRIORITY_LABEL[w.priority].toLowerCase()}
                             {role === "friend" && isTaken(w) && " · забронировано"}
+                            {role === "friend" && isPool(w) && " · скидываются"}
                             {w.multi && " · можно несколько"}
                           </>
                         )}
